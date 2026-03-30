@@ -438,29 +438,27 @@ function drawImageOnCanvas(canvas, imageSrc) {
 }
 
 /**
- * Draw an EasyOCR-style rotated polygon box on the canvas.
- * polygon: [[x,y], [x,y], [x,y], [x,y]] in original image coords.
- * scale:   display_canvas_width / original_image_width
+ * Draw a bounding-box rectangle on the canvas.
+ * bbox:  { x, y, w, h } in original image coords.
+ * scale: display_canvas_size / original_image_size
  */
-function drawPolygon(canvas, polygon, hexColor, scale) {
+function drawBbox(canvas, bbox, hexColor, scale) {
   const ctx = canvas.getContext('2d');
-  const pts = polygon.map(([x, y]) => [x * scale, y * scale]);
-
-  ctx.beginPath();
-  ctx.moveTo(pts[0][0], pts[0][1]);
-  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
-  ctx.closePath();
-
-  ctx.strokeStyle = hexColor;
-  ctx.lineWidth   = 2.5;
-  ctx.stroke();
+  const x = bbox.x * scale;
+  const y = bbox.y * scale;
+  const w = bbox.w * scale;
+  const h = bbox.h * scale;
 
   // Semi-transparent fill
   const r = parseInt(hexColor.slice(1,3), 16);
   const g = parseInt(hexColor.slice(3,5), 16);
   const b = parseInt(hexColor.slice(5,7), 16);
   ctx.fillStyle = `rgba(${r},${g},${b},0.18)`;
-  ctx.fill();
+  ctx.fillRect(x, y, w, h);
+
+  ctx.strokeStyle = hexColor;
+  ctx.lineWidth   = 2.5;
+  ctx.strokeRect(x, y, w, h);
 }
 
 // ── Main scan ──────────────────────────────────────────────────────────────────
@@ -545,14 +543,14 @@ $('runBtn').addEventListener('click', async () => {
   // Red on BOTH        = word changed in place (modified)
   for (const d of data.diff) {
     if (d.type === 'removed') {
-      drawPolygon($('refCanvas'),  d.word.polygon, '#22c55e', refScale);
+      drawBbox($('refCanvas'),  d.word.bbox, '#22c55e', refScale);
     } else if (d.type === 'added') {
-      drawPolygon($('userCanvas'), d.word.polygon, '#ef4444', userScale);
+      drawBbox($('userCanvas'), d.word.bbox, '#ef4444', userScale);
     } else if (d.type === 'modified') {
-      // Red on ref  = shows where the original word was before it changed
-      // Red on user = shows the new (different) word in the scan
-      drawPolygon($('refCanvas'),  d.ref.polygon,  '#22c55e', refScale);
-      drawPolygon($('userCanvas'), d.user.polygon, '#ef4444', userScale);
+      // Green on ref  = shows where the original word was before it changed
+      // Red on user   = shows the new (different) word in the scan
+      drawBbox($('refCanvas'),  d.ref.bbox,  '#22c55e', refScale);
+      drawBbox($('userCanvas'), d.user.bbox, '#ef4444', userScale);
     }
   }
 

@@ -1,5 +1,5 @@
 /**
- * Label Diff Scanner — Express + Tesseract.js + Sharp backend
+ * Label Diff Scanner — Express + ppu-paddle-ocr + Sharp backend
  * Run:  node server.js
  * Open: http://localhost:8000
  */
@@ -42,7 +42,7 @@ function spawnWorker(index) {
   w.on('message', (msg) => {
     if (msg.type === 'ready') {
       workersReady++;
-      log(`Worker ${index} (thread ${w.threadId}): Tesseract.js ready`);
+      log(`Worker ${index} (thread ${w.threadId}): ppu-paddle-ocr ready`);
     } else if (msg.type === 'result') {
       const pending = pendingRequests.get(msg.id);
       if (pending) {

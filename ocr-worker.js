@@ -1,5 +1,5 @@
 /**
- * OCR Worker Thread — runs Tesseract.js in a dedicated thread.
+ * OCR Worker Thread — runs ppu-paddle-ocr in a dedicated thread.
  *
  * Receives image buffers via parentPort messages, preprocesses with Sharp,
  * runs OCR, and returns word-level results back to the main thread.
@@ -8,21 +8,17 @@
 'use strict';
 
 const { parentPort } = require('worker_threads');
-const Tesseract = require('tesseract.js');
 const sharp = require('sharp');
 
 let worker = null;
 
-/** Initialise the Tesseract worker once on thread start. */
+/** Initialise the Paddle OCR worker once on thread start. */
 async function init() {
-  worker = await Tesseract.createWorker('eng', 1, {
-    // suppress verbose logging
-    logger: () => {},
+  const { PaddleOcrService } = await import('ppu-paddle-ocr');
+  worker = new PaddleOcrService({
+    debugging: { debug: false, verbose: false },
   });
-  // Set parameters for better label text recognition
-  await worker.setParameters({
-    tessedit_pageseg_mode: Tesseract.PSM.AUTO,
-  });
+  await worker.initialize();
   parentPort.postMessage({ type: 'ready' });
 }
 
@@ -57,54 +53,62 @@ async function preprocess(imageBuffer) {
   pipeline = pipeline.sharpen({ sigma: 3, m1: 1.7, m2: 0.7 });
 
   const processedBuffer = await pipeline.png().toBuffer();
-  return { processedBuffer, scale, origW, origH };
+  // ppu-paddle-ocr expects an ArrayBuffer, not a Node Buffer.
+  // Passing a Buffer falls into the Canvas branch and crashes with
+  // "image.getContext is not a function".
+  const processedArrayBuffer = processedBuffer.buffer.slice(
+    processedBuffer.byteOffset,
+    processedBuffer.byteOffset + processedBuffer.byteLength,
+  );
+  return { processedBuffer: processedArrayBuffer, scale, origW, origH };
 }
 
 /**
- * Parse Tesseract word-level results into our standard format:
- * [{ text, conf, bbox: {x,y,w,h}, polygon: [[x,y],...] }, ...]
+ * Parse ppu-paddle-ocr flattened results into our standard format:
+ * [{ text, conf, bbox: {x,y,w,h} }, ...]
+ *
+ * `ocrResult` is the object returned by worker.recognize(buf, { flatten: true }):
+ *   { text: string, results: [{text, box: {x,y,width,height}, confidence},...], confidence }
  *
  * Coordinates are mapped back to original image scale.
  */
-function parseResults(tesseractData, scale, origW, origH) {
+function parseResults(ocrResult, scale, origW, origH) {
   const words = [];
-  if (!tesseractData || !tesseractData.data || !tesseractData.data.words) {
-    return words;
-  }
 
-  for (const w of tesseractData.data.words) {
-    if (w.confidence < 50) continue;            // skip low-confidence (< 0.50)
+  // recognize({flatten:true}) → { text, results: [...], confidence }
+  const items = ocrResult?.results;
+  if (!Array.isArray(items) || items.length === 0) return words;
 
-    const text = w.text.trim();
+  for (const item of items) {
+    if (item.confidence < 0.5) continue;   // skip low-confidence
+
+    const text = (item.text || '').trim();
     if (!text || text.length < 2) continue;
 
+    // box is { x, y, width, height } in the upscaled image space
+    const { x: bx, y: by, width: bw, height: bh } = item.box;
+
     // Map scaled coordinates back to original image space
-    const x = w.bbox.x0 / scale;
-    const y = w.bbox.y0 / scale;
-    const bw = (w.bbox.x1 - w.bbox.x0) / scale;
-    const bh = (w.bbox.y1 - w.bbox.y0) / scale;
+    const x0 = bx / scale;
+    const y0 = by / scale;
+    const w0 = bw / scale;
+    const h0 = bh / scale;
 
     // Clamp to image bounds
-    const cx = Math.max(0, Math.min(x, origW));
-    const cy = Math.max(0, Math.min(y, origH));
-    const cw = Math.min(bw, origW - cx);
-    const ch = Math.min(bh, origH - cy);
+    const cx = Math.max(0, Math.min(x0, origW - 1));
+    const cy = Math.max(0, Math.min(y0, origH - 1));
+    const cw = Math.min(w0, origW - cx);
+    const ch = Math.min(h0, origH - cy);
 
     words.push({
       text,
-      conf: Math.round(w.confidence / 100 * 1000) / 1000,  // normalise to 0–1
+      conf: Math.round(item.confidence * 1000) / 1000,
       bbox: {
         x: Math.round(cx),
         y: Math.round(cy),
         w: Math.round(cw),
         h: Math.round(ch),
       },
-      polygon: [
-        [Math.round(cx), Math.round(cy)],
-        [Math.round(cx + cw), Math.round(cy)],
-        [Math.round(cx + cw), Math.round(cy + ch)],
-        [Math.round(cx), Math.round(cy + ch)],
-      ],
     });
   }
 
@@ -124,7 +128,9 @@ parentPort.on('message', async (msg) => {
   if (msg.type === 'ocr') {
     try {
       const { processedBuffer, scale, origW, origH } = await preprocess(msg.imageBuffer);
-      const result = await worker.recognize(processedBuffer);
+      // Pass flatten:true so the result is { results:[{text,box,confidence},...] }
+      // rather than the nested lines structure.
+      const result = await worker.recognize(processedBuffer, { flatten: true });
       const words = parseResults(result, scale, origW, origH);
       parentPort.postMessage({
         type: 'result',
