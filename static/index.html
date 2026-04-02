@@ -237,7 +237,7 @@
   <!-- Header -->
   <header>
     <h1>Label Diff Scanner</h1>
-    <p>Node.js / Tesseract.js / Sharp — upload two label images to detect text differences</p>
+    <p>Node.js / PaddleOCR / Sharp — upload two label images to detect text differences</p>
   </header>
 
   <!-- Status -->
@@ -287,7 +287,7 @@
   <!-- OCR preview (what the backend processed) -->
   <div id="previewSection">
     <div class="card">
-      <div class="card-title">Sharp Preprocessing Preview — what Tesseract.js received</div>
+      <div class="card-title">Sharp Preprocessing Preview — what PaddleOCR received</div>
       <div class="grid2">
         <div>
           <div class="preview-label">Original — CLAHE + USM sharpened</div>
@@ -309,7 +309,7 @@
 
     <!-- Visual diff -->
     <div class="card" style="margin-bottom:20px">
-      <div class="card-title">Visual Diff — bounding boxes from Tesseract.js</div>
+      <div class="card-title">Visual Diff — bounding boxes from PaddleOCR</div>
       <div class="grid2">
         <div class="diff-canvas-wrap">
           <div class="diff-legend">
@@ -497,8 +497,8 @@ $('runBtn').addEventListener('click', async () => {
     fakeProgress = Math.min(fakeProgress + 0.018, 0.88);
     setStatus(
       fakeProgress < 0.25 ? 'Workers: normalisation + sharpening…' :
-      fakeProgress < 0.55 ? 'Tesseract.js: text detection running in parallel…' :
-                            'Tesseract.js: text recognition…',
+      fakeProgress < 0.55 ? 'PaddleOCR: text detection running in parallel…' :
+                            'PaddleOCR: text recognition…',
       'loading',
       fakeProgress,
     );
